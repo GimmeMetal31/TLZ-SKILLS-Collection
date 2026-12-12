@@ -1,0 +1,10 @@
+# Confluence Server/DC (conf.<corp-domain>) — поведенческие правила
+
+Эти правила зашиты в transport_rest/transport_mcp; при добавлении новых операций сверяться с этим списком (и фиксировать здесь новые ветки поведения).
+
+- **Метки.** `metadata.labels` в теле create/update сервер МОЛЧА игнорирует — применять выделенным `POST /rest/api/content/{id}/label` с телом `[{{"prefix":"global","name":l}}]`. Сервер нормализует имена меток к нижнему регистру: сверка с учётом регистра даёт ложный FAIL.
+- **Уникальность title в пространстве.** create страницы с существующим title = HTTP 400 «A page with this title already exists». Отсюда: связывание ghost↔fresh контейнеров по title детерминировано и безопасно; 400 при create — маркер «страница с этим именем уже есть где-то в спейсе», а не сетевая ошибка.
+- **Тела с макросами не сравнивать байт-в-байт.** Сервер при сохранении сам дописывает `ac:schema-version`, `ac:macro-id`, меняет `<br />` на `<br/>`, схлопывает пробелы между тегами; git/Syncthing переводят LF↔CRLF. Сопоставление страниц по телу — только через нормализацию (`_norm_body` в rebuild.py), иначе fallback по title.
+- **Вложения.** POST `/child/attachment` с существующим именем файла = HTTP 400 «Cannot add a new attachment with same file name». Правильный путь: GET `/child/attachment?filename=…` → POST `/child/attachment/{id}/data` (новая версия, id сохраняется) — реализовано в `transport_rest.upload_attachment` как fallback на этот 400.
+- **mcp-atlassian.** `confluence_search` режет limit ≤ 50 (pydantic less_than_equal; limit=100 даёт ValidationError) — clamp в `transport_mcp.get_children`. Write-инструменты upload_attachment/add_label в текущей сборке отсутствуют (проверять пробой tools/list, имена не хардкодить): публикации через MCP неполны, рабочий транспорт — rest.
+- **Read-back кириллицы.** PS 5.1 Invoke-WebRequest портит UTF-8 тела ответа — все GET/PUT/POST Confluence только через curl-хелпер (`conf_api.ps1` навыка atlassian-mcp); проверка записи — по реальным кириллическим подстрокам и на отсутствие маркеров mojibake ('Ð','Ã','вЂ').
